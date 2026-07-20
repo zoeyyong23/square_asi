@@ -81,13 +81,13 @@ sim_size_y = 3000  # User input - absolute units (nm) for simulation size in y
 diameter_x_nm = 70  # Device length in nm
 diameter_y_nm = 56  # Device width in nm
 sublattice_spacing_x_nm = (
-    140  # spacing of each device along x for each sublattice in nm
+    125  # spacing of each device along x for each sublattice in nm
 )
 sublattice_spacing_y_nm = (
-    140  # spacing of each device along y for each sublattice in nm
+    125  # spacing of each device along y for each sublattice in nm
 )
 num_x, num_y = 6, 7  # number of devices in x and y directions
-trans_x_nm, trans_y_nm = -70, 70  # translation offsets for the second sublattice in nm
+trans_x_nm, trans_y_nm = -62, 62  # translation offsets for the second sublattice in nm
 sublattice_angles = [
     0,
     90,
@@ -330,20 +330,20 @@ if __name__ == "__main__":
 
     # ---- Set magnetization field ----
     # Type 1
-    array.set_magnetization_pattern(mode="opposite", base_angle=180, sublattice=0) # x devices (sublattice 0)
-    array.set_magnetization_pattern(mode="opposite", base_angle=90, sublattice=1) # y devices (sublattice 1)
+    # array.set_magnetization_pattern(mode="opposite", base_angle=180, sublattice=0) # x devices (sublattice 0)
+    # array.set_magnetization_pattern(mode="opposite", base_angle=90, sublattice=1) # y devices (sublattice 1)
 
     # Type 4
     # array.set_magnetization_pattern(mode="opposite", base_angle=180, sublattice=0) # x devices (sublattice 0)
     # array.set_magnetization_pattern(mode="opposite", base_angle=270, sublattice=1) # y devices (sublattice 1)
 
     # Type 2
-    # array.set_magnetization_pattern(
-    #     mode="identical", base_angle=0, sublattice=0
-    # )  # x devices (sublattice 0)
-    # array.set_magnetization_pattern(
-    #     mode="identical", base_angle=90, sublattice=1
-    # )  # y devices (sublattice 1)
+    array.set_magnetization_pattern(
+        mode="identical", base_angle=0, sublattice=0
+    )  # x devices (sublattice 0)
+    array.set_magnetization_pattern(
+        mode="identical", base_angle=90, sublattice=1
+    )  # y devices (sublattice 1)
 
     # ---- Save the geometry and magnetization pattern to a temporary directory for later use in region extraction and plotting ----
     array_mesh = (
@@ -716,7 +716,10 @@ if __name__ == "__main__":
     # injection_device(BL_dev_idx_H, baseline_mag_angles)
     # injection_device(BL_dev_idx_V, baseline_mag_angles)
 
-    injection_device(BL_dev_idx_V, baseline_mag_angles)
+    injection_devices = [center_device_idx]
+
+    for dev in injection_devices:
+        injection_device(dev, baseline_mag_angles)
 
     # ---- Clean up live CSV from previous run ----
     cascade_csv_live = os.path.join(output_dir, "cascade_results_live.csv")
@@ -731,378 +734,447 @@ if __name__ == "__main__":
 
     # flipped_indices = {BL_dev_idx_H, BL_dev_idx_V}
     # active_queue = deque([BL_dev_idx_H, BL_dev_idx_V])
-    flipped_indices = {BL_dev_idx_V}
-    active_queue = deque([BL_dev_idx_V])
+    # flipped_indices = {BL_dev_idx_V}
+    # active_queue = deque([BL_dev_idx_V])
+    flipped_indices = set(injection_devices)
+    current_level = list(injection_devices)
     cascade_log = []
     step_idx = 0
 
     # ===========================================================================
     # ---- CASCADE LOOP ----
     # ===========================================================================
-    while active_queue and step_idx < MAX_STEPS:
-        source_idx = active_queue.popleft()
-        print(f"\n[CASCADE] Step {step_idx}: source = {source_idx}")
-        print(
-            f"[DEBUG] source device {source_idx} center={device_centers[source_idx]}, geom={geometry_angles[source_idx]:.0f} deg"
-        )
-
-        # ---- Refresh current array state ----
-        current_mesh = array.print_summary()
-        magnetization_angles = list(current_mesh["magnetization_angles"])
-
-        # ---- Get neighbors of this one source device ----
-        candidate_indices = get_nearest_neighbors(
-            device_centers=device_centers,
-            source_idx=source_idx,
-            n_neighbors=NUM_NEIGHBORS,
-            exclude_indices=set(),
-            spacing_nm=sublattice_spacing_x_nm,
-        )
-        candidate_indices = list(candidate_indices)
-
-        if not candidate_indices:
-            print("[CASCADE] No unflipped neighbors. Continuing queue.")
-            continue
-
-        canvas_struct = run_superposition_multiprocessing(
-            data_struct_all=data_struct_all,
-            device_centers=device_centers,
-            geometry_angles=geometry_angles,
-            magnetization_angles=magnetization_angles,
-            cell_size_x=cell_size_x,
-            cell_size_y=cell_size_y,
-        )
-
-        # ---- Filter nearest neighbors by canvas extent ----
-        if "extent" in canvas_struct:
-            xmin, xmax, ymin, ymax = canvas_struct["extent"]
-            in_window = []
-            outside_window = []
-            for idx in candidate_indices:
-                cx, cy = device_centers[idx]
-                if xmin <= cx <= xmax and ymin <= cy <= ymax:
-                    in_window.append(idx)
-                else:
-                    outside_window.append(idx)
-            candidate_indices = in_window
-
-        # --- Extract source device magnetization magnitude from canvas ----
-        region_key_canvas = list(canvas_struct.keys())[0]
-        print(
-            f"[DEBUG] canvas_struct region keys: {list(canvas_struct[region_key_canvas].keys())}"
-        )
-        for k, v in canvas_struct[region_key_canvas].items():
-            if isinstance(v, dict):
-                print(f"[DEBUG]   '{k}' -> dict with keys: {list(v.keys())}")
-            elif hasattr(v, "shape"):
-                print(f"[DEBUG]   '{k}' -> array shape: {v.shape}")
-            else:
-                print(f"[DEBUG]   '{k}' -> {type(v)}")
-        mx_canvas = (
-            canvas_struct.get(region_key_canvas, {})
-            .get("m_full", {})
-            .get("masked", {})
-            .get("x", None)
-        )
-        my_canvas = (
-            canvas_struct.get(region_key_canvas, {})
-            .get("m_full", {})
-            .get("masked", {})
-            .get("y", None)
-        )
-
-        magnetization_mag_Oe = np.nan
-        if mx_canvas is not None and my_canvas is not None:
-            cx_src, cy_src = device_centers[source_idx]
-            px_src = int(np.round(cx_src / cell_size_x))
-            py_src = int(np.round(cy_src / cell_size_y))
-
-            half_x = int(np.round(diameter_x_nm / cell_size_x / 2))
-            half_y = int(np.round(diameter_y_nm / cell_size_y / 2))
-
-            mx_region = mx_canvas[
-                py_src - half_y : py_src + half_y, px_src - half_x : px_src + half_x
-            ]
-            my_region = my_canvas[
-                py_src - half_y : py_src + half_y, px_src - half_x : px_src + half_x
-            ]
-
-            mask = (np.abs(mx_region) + np.abs(my_region)) > 0
-            if np.any(mask):
-                mx_mean = float(np.nanmean(mx_region[mask]))
-                my_mean = float(np.nanmean(my_region[mask]))
-                magnetization_mag_Oe = float(np.sqrt(mx_mean**2 + my_mean**2))
-            else:
-                magnetization_mag_Oe = np.nan
-
-        step_output_dir = os.path.join(npz_dir_processed, f"cascade_step{step_idx}")
-
-        os.makedirs(step_output_dir, exist_ok=True)
-
-        export_canvas_as_npz_frames(canvas_struct, step_output_dir, frame_index=0)
-
-        # ---- DEBUG: Inspect B_demag structure ----
-        region_key_canvas = list(canvas_struct.keys())[0]
-        b_demag_val = canvas_struct[region_key_canvas].get("B_demag", None)
-        print(f"[DEBUG] B_demag type: {type(b_demag_val)}")
-        if isinstance(b_demag_val, dict):
-            print(f"[DEBUG] B_demag dict keys: {list(b_demag_val.keys())}")
-        elif hasattr(b_demag_val, "shape"):
+    while current_level and step_idx < MAX_STEPS:
+        next_level = []
+        already_flipped_this_step = set()
+        for source_idx in current_level:
+            print(f"\n[CASCADE] Step {step_idx}: source = {source_idx}")
             print(
-                f"[DEBUG] B_demag is array, shape: {b_demag_val.shape}, max: {np.nanmax(np.abs(b_demag_val)):.6f} T = {np.nanmax(np.abs(b_demag_val))/OE_TO_TESLA:.2f} Oe"
+                f"[DEBUG] source device {source_idx} center={device_centers[source_idx]}, geom={geometry_angles[source_idx]:.0f} deg"
             )
-        elif b_demag_val is None:
-            print(f"[DEBUG] B_demag is None — all keys under region:")
+
+            # ---- Refresh current array state ----
+            current_mesh = array.print_summary()
+            magnetization_angles = list(current_mesh["magnetization_angles"])
+
+            # ---- Get neighbors of this one source device ----
+            candidate_indices = get_nearest_neighbors(
+                device_centers=device_centers,
+                source_idx=source_idx,
+                n_neighbors=NUM_NEIGHBORS,
+                # exclude_indices=set(),
+                exclude_indices={source_idx}, # only exclude the source itself (source can't flip itself)
+                spacing_nm=sublattice_spacing_x_nm,
+            )
+            candidate_indices = list(candidate_indices)
+
+            if not candidate_indices:
+                print("[CASCADE] No unflipped neighbors. Continuing queue.")
+                continue
+
+            canvas_struct = run_superposition_multiprocessing(
+                data_struct_all=data_struct_all,
+                device_centers=device_centers,
+                geometry_angles=geometry_angles,
+                magnetization_angles=magnetization_angles,
+                cell_size_x=cell_size_x,
+                cell_size_y=cell_size_y,
+            )
+
+            # ---- Filter nearest neighbors by canvas extent ----
+            if "extent" in canvas_struct:
+                xmin, xmax, ymin, ymax = canvas_struct["extent"]
+                in_window = []
+                outside_window = []
+                for idx in candidate_indices:
+                    cx, cy = device_centers[idx]
+                    if xmin <= cx <= xmax and ymin <= cy <= ymax:
+                        in_window.append(idx)
+                    else:
+                        outside_window.append(idx)
+                candidate_indices = in_window
+
+            # --- Extract source device magnetization magnitude from canvas ----
+            region_key_canvas = list(canvas_struct.keys())[0]
+            print(
+                f"[DEBUG] canvas_struct region keys: {list(canvas_struct[region_key_canvas].keys())}"
+            )
             for k, v in canvas_struct[region_key_canvas].items():
                 if isinstance(v, dict):
-                    print(f"[DEBUG]   '{k}' -> dict keys: {list(v.keys())}")
+                    print(f"[DEBUG]   '{k}' -> dict with keys: {list(v.keys())}")
                 elif hasattr(v, "shape"):
-                    print(
-                        f"[DEBUG]   '{k}' -> array shape: {v.shape}, max: {np.nanmax(np.abs(v)):.6f}"
-                    )
+                    print(f"[DEBUG]   '{k}' -> array shape: {v.shape}")
                 else:
                     print(f"[DEBUG]   '{k}' -> {type(v)}")
+            mx_canvas = (
+                canvas_struct.get(region_key_canvas, {})
+                .get("m_full", {})
+                .get("masked", {})
+                .get("x", None)
+            )
+            my_canvas = (
+                canvas_struct.get(region_key_canvas, {})
+                .get("m_full", {})
+                .get("masked", {})
+                .get("y", None)
+            )
 
-        # ---- DEBUG: Inspect canvas_struct keys ----
-        print(f"[DEBUG] canvas_struct top-level keys: {list(canvas_struct.keys())}")
-        for top_key, top_val in canvas_struct.items():
-            if isinstance(top_val, dict):
+            magnetization_mag_Oe = np.nan
+            if mx_canvas is not None and my_canvas is not None:
+                cx_src, cy_src = device_centers[source_idx]
+                px_src = int(np.round(cx_src / cell_size_x))
+                py_src = int(np.round(cy_src / cell_size_y))
+
+                half_x = int(np.round(diameter_x_nm / cell_size_x / 2))
+                half_y = int(np.round(diameter_y_nm / cell_size_y / 2))
+
+                mx_region = mx_canvas[
+                    py_src - half_y : py_src + half_y, px_src - half_x : px_src + half_x
+                ]
+                my_region = my_canvas[
+                    py_src - half_y : py_src + half_y, px_src - half_x : px_src + half_x
+                ]
+
+                mask = (np.abs(mx_region) + np.abs(my_region)) > 0
+                if np.any(mask):
+                    mx_mean = float(np.nanmean(mx_region[mask]))
+                    my_mean = float(np.nanmean(my_region[mask]))
+                    magnetization_mag_Oe = float(np.sqrt(mx_mean**2 + my_mean**2))
+                else:
+                    magnetization_mag_Oe = np.nan
+
+            step_output_dir = os.path.join(npz_dir_processed, f"cascade_step{step_idx}")
+
+            os.makedirs(step_output_dir, exist_ok=True)
+
+            export_canvas_as_npz_frames(canvas_struct, step_output_dir, frame_index=0)
+
+            # ---- DEBUG: Inspect B_demag structure ----
+            region_key_canvas = list(canvas_struct.keys())[0]
+            b_demag_val = canvas_struct[region_key_canvas].get("B_demag", None)
+            print(f"[DEBUG] B_demag type: {type(b_demag_val)}")
+            if isinstance(b_demag_val, dict):
+                print(f"[DEBUG] B_demag dict keys: {list(b_demag_val.keys())}")
+            elif hasattr(b_demag_val, "shape"):
                 print(
-                    f"[DEBUG]   canvas_struct['{top_key}'] keys: {list(top_val.keys())}"
+                    f"[DEBUG] B_demag is array, shape: {b_demag_val.shape}, max: {np.nanmax(np.abs(b_demag_val)):.6f} T = {np.nanmax(np.abs(b_demag_val))/OE_TO_TESLA:.2f} Oe"
                 )
-            elif hasattr(top_val, "shape"):
-                print(
-                    f"[DEBUG]   canvas_struct['{top_key}'] shape: {top_val.shape}, max: {np.nanmax(np.abs(top_val)):.6f}"
-                )
+            elif b_demag_val is None:
+                print(f"[DEBUG] B_demag is None — all keys under region:")
+                for k, v in canvas_struct[region_key_canvas].items():
+                    if isinstance(v, dict):
+                        print(f"[DEBUG]   '{k}' -> dict keys: {list(v.keys())}")
+                    elif hasattr(v, "shape"):
+                        print(
+                            f"[DEBUG]   '{k}' -> array shape: {v.shape}, max: {np.nanmax(np.abs(v)):.6f}"
+                        )
+                    else:
+                        print(f"[DEBUG]   '{k}' -> {type(v)}")
 
-        masked_val = canvas_struct[region_key_canvas]["m_full"]["masked"]
-        if isinstance(masked_val, dict):
-            print(f"[DEBUG] m_full masked keys: {list(masked_val.keys())}")
-        elif hasattr(masked_val, "shape"):
-            print(f"[DEBUG] m_full masked is array, shape: {masked_val.shape}")
+            # ---- DEBUG: Inspect canvas_struct keys ----
+            print(f"[DEBUG] canvas_struct top-level keys: {list(canvas_struct.keys())}")
+            for top_key, top_val in canvas_struct.items():
+                if isinstance(top_val, dict):
+                    print(
+                        f"[DEBUG]   canvas_struct['{top_key}'] keys: {list(top_val.keys())}"
+                    )
+                elif hasattr(top_val, "shape"):
+                    print(
+                        f"[DEBUG]   canvas_struct['{top_key}'] shape: {top_val.shape}, max: {np.nanmax(np.abs(top_val)):.6f}"
+                    )
 
-        # ---- Masked region extraction + reverse field per candidate ----
-        reverse_fields = compute_field_magnitude_oe_masked(
-            array=array,
-            data_struct_all=data_struct_all,
-            candidate_indices=candidate_indices,
-            device_centers=device_centers,
-            geometry_angles=geometry_angles,
-            magnetization_angles=magnetization_angles,
-            step_idx=step_idx,
-            npz_dir_processed=npz_dir_processed,
-        )
+            masked_val = canvas_struct[region_key_canvas]["m_full"]["masked"]
+            if isinstance(masked_val, dict):
+                print(f"[DEBUG] m_full masked keys: {list(masked_val.keys())}")
+            elif hasattr(masked_val, "shape"):
+                print(f"[DEBUG] m_full masked is array, shape: {masked_val.shape}")
 
-        # ---- After compute_field_magnitude_oe_masked returns ----
-        for idx, v in reverse_fields.items():
-            # Hc = coercivity_from_field_angle(
-            #     field_angle_deg=v["H_angle"],
-            #     easy_axis_deg=geometry_angles[idx]
-            # )
-
-            Hc = 10
-            reverse_fields[idx]["Hc"] = Hc
-
-        # ---- DEBUG: Inspect raw field values ----
-        print(f"\n[DEBUG] Raw field inspection for cascade step {step_idx}")
-
-        # Part 1: Canvas-level sanity check
-        cx_center, cy_center = device_centers[center_device_idx]
-        px_center = int(np.round(cx_center / cell_size_x))
-        py_center = int(np.round(cy_center / cell_size_y))
-        region_key_canvas = list(canvas_struct.keys())[0]  # "center_1500_1500"
-        bx_canvas = (
-            canvas_struct.get(region_key_canvas, {}).get("B_demag", {}).get("x", None)
-        )
-        by_canvas = (
-            canvas_struct.get(region_key_canvas, {}).get("B_demag", {}).get("y", None)
-        )
-        if bx_canvas is not None:
-            print(f"[DEBUG] Canvas B_demag shape: {bx_canvas.shape}")
-            print(
-                f"[DEBUG] Canvas B_demag global max: {np.nanmax(np.abs(bx_canvas)):.6f} T"
-            )
-            print(
-                f"[DEBUG] Canvas B_demag global max in Oe: {np.nanmax(np.abs(bx_canvas)) / OE_TO_TESLA:.2f} Oe"
-            )
-            print(
-                f"[DEBUG] Canvas B_demag at center pixel ({px_center},{py_center}): Bx={bx_canvas[py_center, px_center]:.6f}, By={by_canvas[py_center, px_center]:.6f}"
+            # ---- Masked region extraction + reverse field per candidate ----
+            reverse_fields = compute_field_magnitude_oe_masked(
+                array=array,
+                data_struct_all=data_struct_all,
+                candidate_indices=candidate_indices,
+                device_centers=device_centers,
+                geometry_angles=geometry_angles,
+                magnetization_angles=magnetization_angles,
+                step_idx=step_idx,
+                npz_dir_processed=npz_dir_processed,
             )
 
-        # Part 2: Per-candidate pixel check directly from canvas (no regions_batch needed)
-        print(f"[DEBUG] reverse_fields from masked extraction: {reverse_fields}")
-        for idx in candidate_indices[:4]:
-            cx_c, cy_c = device_centers[idx]
-            px_c = int(np.round(cx_c / cell_size_x))
-            py_c = int(np.round(cy_c / cell_size_y))
+            # ---- After compute_field_magnitude_oe_masked returns ----
+            for idx, v in reverse_fields.items():
+                # Hc = coercivity_from_field_angle(
+                #     field_angle_deg=v["H_angle"],
+                #     easy_axis_deg=geometry_angles[idx]
+                # )
+
+                Hc = STOP_FIELD_OE
+                reverse_fields[idx]["Hc"] = Hc
+
+            # ---- DEBUG: Inspect raw field values ----
+            print(f"\n[DEBUG] Raw field inspection for cascade step {step_idx}")
+
+            # Part 1: Canvas-level sanity check
+            cx_center, cy_center = device_centers[center_device_idx]
+            px_center = int(np.round(cx_center / cell_size_x))
+            py_center = int(np.round(cy_center / cell_size_y))
+            region_key_canvas = list(canvas_struct.keys())[0]  # "center_1500_1500"
+            bx_canvas = (
+                canvas_struct.get(region_key_canvas, {}).get("B_demag", {}).get("x", None)
+            )
+            by_canvas = (
+                canvas_struct.get(region_key_canvas, {}).get("B_demag", {}).get("y", None)
+            )
             if bx_canvas is not None:
-                bx_val = bx_canvas[py_c, px_c]
-                by_val = by_canvas[py_c, px_c]
-                mag_T = np.sqrt(bx_val**2 + by_val**2)
+                print(f"[DEBUG] Canvas B_demag shape: {bx_canvas.shape}")
                 print(
-                    f"[DEBUG] Device {idx} canvas pixel ({px_c},{py_c}): "
-                    f"Bx={bx_val:.6f} By={by_val:.6f} "
-                    f"|B|={mag_T:.6f} T = {mag_T/OE_TO_TESLA:.2f} Oe"
+                    f"[DEBUG] Canvas B_demag global max: {np.nanmax(np.abs(bx_canvas)):.6f} T"
+                )
+                print(
+                    f"[DEBUG] Canvas B_demag global max in Oe: {np.nanmax(np.abs(bx_canvas)) / OE_TO_TESLA:.2f} Oe"
+                )
+                print(
+                    f"[DEBUG] Canvas B_demag at center pixel ({px_center},{py_center}): Bx={bx_canvas[py_center, px_center]:.6f}, By={by_canvas[py_center, px_center]:.6f}"
                 )
 
-        # H_rev as flipping criterion
-        # max_field = max(v['H_reverse'] for v in reverse_fields.values())
-        # ---- H_mag as flipping criterion
-        max_field = max(v["H_reverse"] for v in reverse_fields.values())
+            # Part 2: Per-candidate pixel check directly from canvas (no regions_batch needed)
+            print(f"[DEBUG] reverse_fields from masked extraction: {reverse_fields}")
+            for idx in candidate_indices[:4]:
+                cx_c, cy_c = device_centers[idx]
+                px_c = int(np.round(cx_c / cell_size_x))
+                py_c = int(np.round(cy_c / cell_size_y))
+                if bx_canvas is not None:
+                    bx_val = bx_canvas[py_c, px_c]
+                    by_val = by_canvas[py_c, px_c]
+                    mag_T = np.sqrt(bx_val**2 + by_val**2)
+                    print(
+                        f"[DEBUG] Device {idx} canvas pixel ({px_c},{py_c}): "
+                        f"Bx={bx_val:.6f} By={by_val:.6f} "
+                        f"|B|={mag_T:.6f} T = {mag_T/OE_TO_TESLA:.2f} Oe"
+                    )
 
-        print(f"[CASCADE] Max reverse field: {max_field:.2f} Oe | (angle-dependent Hc)")
+            # H_rev as flipping criterion
+            # max_field = max(v['H_reverse'] for v in reverse_fields.values())
+            # ---- H_mag as flipping criterion
+            max_field = max(v["H_reverse"] for v in reverse_fields.values())
 
-        # ---- Select candidates exceeding coercivity ----
-        eligible = []
+            print(f"[CASCADE] Max reverse field: {max_field:.2f} Oe | (angle-dependent Hc)")
 
-        for idx, v in reverse_fields.items():
+            # ---- Select candidates exceeding coercivity ----
+            eligible = []
 
-            Hc = v["Hc"]  # use stored value
+            for idx, v in reverse_fields.items():
 
-            # ---- Hardcoded Hc for testing ----
-            # Hc = 20
+                Hc = v["Hc"]  # use stored value
 
-            # ---- SWITCHING CRITERION ----
-            margin = np.abs(v["H_reverse"]) - Hc
-            # margin = v["H_mag"] - Hc
+                # ---- Hardcoded Hc for testing ----
+                # Hc = 20
 
-            # print(
-            #     f"[CASCADE] Device {idx}: "
-            #     f"H_reverse={v['H_reverse']:.2f} Oe "
-            #     f"Hc={Hc:.2f} Oe "
-            #     f"margin={margin:.2f} Oe"
-            # )
+                # ---- SWITCHING CRITERION ----
+                margin = np.abs(v["H_reverse"]) - Hc
+                # margin = v["H_mag"] - Hc
 
-            print(
-                f"[CASCADE] Device {idx}: "
-                f"H_reverse={v['H_reverse']:.2f} Oe "
-                f"Hc={Hc:.2f} Oe "
-                f"margin={margin:.2f} Oe"
-            )
+                # print(
+                #     f"[CASCADE] Device {idx}: "
+                #     f"H_reverse={v['H_reverse']:.2f} Oe "
+                #     f"Hc={Hc:.2f} Oe "
+                #     f"margin={margin:.2f} Oe"
+                # )
 
-            # if margin > 0:
-            #     eligible.append(
-            #         (idx, v["H_reverse"], Hc)
-            #     )
+                print(
+                    f"[CASCADE] Device {idx}: "
+                    f"H_reverse={v['H_reverse']:.2f} Oe "
+                    f"Hc={Hc:.2f} Oe "
+                    f"margin={margin:.2f} Oe"
+                )
 
-            if v["H_reverse"] < 0 and margin > 0:
-                eligible.append((idx, v["H_reverse"], Hc))
+                # if margin > 0:
+                #     eligible.append(
+                #         (idx, v["H_reverse"], Hc)
+                #     )
 
-        eligible.sort(key=lambda x: abs(x[1]), reverse=True)
+                if v["H_reverse"] < 0 and margin > 0:
+                    eligible.append((idx, v["H_reverse"], Hc))
 
-        if not eligible:
-            print(
-                f"[CASCADE] No candidates exceed coercivity. Max was {max_field:.2f} Oe. Continuing queue."
-            )
+            eligible.sort(key=lambda x: abs(x[1]), reverse=True)
+
+            if not eligible:
+                print(
+                    f"[CASCADE] No candidates exceed coercivity. Max was {max_field:.2f} Oe. Continuing queue."
+                )
+
+
+                cascade_log.append(
+                    {
+                        "step": step_idx,
+                        "source": source_idx,
+                        "source_mag_angle": magnetization_angles[source_idx],  
+                        "magnetization_mag_Oe": magnetization_mag_Oe,
+                        "candidates": candidate_indices,
+                        "reverse_fields_oe": reverse_fields,
+                        "max_reverse_field_oe": max_field,
+                        "flipped_device": None,
+                        "flipped_devices": [],
+                        "magnetization_angles_snapshot": list(magnetization_angles),
+                    }
+                )
+                continue
+
+            # Branch first step, max next steps
+
+            if eligible:
+                if BRANCH_FIRST_STEP and step_idx == 0:
+                    to_flip = [idx for idx, _, _ in eligible]
+                elif FLIP_MODE == "all_eligible":
+                    to_flip = [idx for idx, _, _ in eligible]
+                else:
+                    to_flip = [eligible[0][0]]
+            else:
+                to_flip = []
+
+            # Actual flips
+            actual_flips = [idx for idx in to_flip
+                if idx not in already_flipped_this_step
+                and idx not in flipped_indices]
+            # ---- Log this step (to_flip now defined) ----
             cascade_log.append(
                 {
                     "step": step_idx,
                     "source": source_idx,
-                    "source_mag_angle": magnetization_angles[source_idx],  
+                    "source_mag_angle": magnetization_angles[source_idx],  # ← add this
                     "magnetization_mag_Oe": magnetization_mag_Oe,
                     "candidates": candidate_indices,
                     "reverse_fields_oe": reverse_fields,
                     "max_reverse_field_oe": max_field,
-                    "flipped_device": None,
-                    "flipped_devices": [],
+                    "flipped_device": actual_flips[0] if actual_flips else None,
+                    "flipped_devices": actual_flips,
                     "magnetization_angles_snapshot": list(magnetization_angles),
                 }
             )
-            continue
 
-        # Branch first step, max next steps
+            # ---- Live CSV ----
+            import csv
 
-        if eligible:
-            if BRANCH_FIRST_STEP and step_idx == 0:
-                to_flip = [idx for idx, _, _ in eligible]
-            elif FLIP_MODE == "all_eligible":
-                to_flip = [idx for idx, _, _ in eligible]
-            else:
-                to_flip = [eligible[0][0]]
-        else:
-            to_flip = []
+            cascade_csv_live = os.path.join(output_dir, "cascade_results_live.csv")
+            write_header = not os.path.exists(cascade_csv_live)
+            with open(cascade_csv_live, "a", newline="", encoding="utf-8") as f:
+                fieldnames = [
+                    "step",
+                    "source_idx",
+                    "source_mag_angle_deg",
+                    "device_index",
+                    "center_x_nm",
+                    "center_y_nm",
+                    "geometry_angle_deg",
+                    "magnetization_angle_deg",
+                    "magnetization_mag_Oe",
+                    "reverse_field_Oe",
+                    "reverse_field_angle_deg",
+                    "H_angle_vs_mag_deg",
+                    "H_mag_Oe",
+                    "Hc_Oe",
+                    "flipped_this_step",
+                    "max_field_this_step_Oe",
+                    "post_flip",
+                ]
+                writer = csv.DictWriter(f, fieldnames=fieldnames)
+                if write_header:
+                    writer.writeheader()
+                for idx, field_dict in reverse_fields.items():
+                    cx, cy = device_centers[idx]
+                    writer.writerow(
+                        {
+                            "step": step_idx,
+                            "source_idx": source_idx,
+                            "source_mag_angle_deg": magnetization_angles[source_idx],
+                            "device_index": idx,
+                            "center_x_nm": np.int64(np.round(cx)),
+                            "center_y_nm": np.int64(np.round(cy)),
+                            "geometry_angle_deg": geometry_angles[idx],
+                            "magnetization_angle_deg": list(
+                                array.print_summary()["magnetization_angles"]
+                            )[idx],
+                            "magnetization_mag_Oe": magnetization_mag_Oe,
+                            "reverse_field_Oe": field_dict["H_reverse"],
+                            "reverse_field_angle_deg": field_dict["H_angle"],
+                            "H_angle_vs_mag_deg": field_dict["H_angle_vs_mag"],
+                            "H_mag_Oe": field_dict["H_mag"],
+                            "Hc_Oe": field_dict["Hc"],
+                            "flipped_this_step": idx in actual_flips,
+                            "max_field_this_step_Oe": max_field,
+                            "post_flip": False,
 
-        # ---- Log this step (to_flip now defined) ----
-        cascade_log.append(
-            {
-                "step": step_idx,
-                "source": source_idx,
-                "source_mag_angle": magnetization_angles[source_idx],  # ← add this
-                "magnetization_mag_Oe": magnetization_mag_Oe,
-                "candidates": candidate_indices,
-                "reverse_fields_oe": reverse_fields,
-                "max_reverse_field_oe": max_field,
-                "flipped_device": to_flip[0] if to_flip else None,
-                "flipped_devices": to_flip,
-                "magnetization_angles_snapshot": list(magnetization_angles),
-            }
-        )
+                        }
+                    )
+                f.flush()
 
-        # ---- Live CSV ----
-        import csv
-
-        cascade_csv_live = os.path.join(output_dir, "cascade_results_live.csv")
-        write_header = not os.path.exists(cascade_csv_live)
-        with open(cascade_csv_live, "a", newline="", encoding="utf-8") as f:
-            fieldnames = [
-                "step",
-                "source_idx",
-                "source_mag_angle_deg",
-                "device_index",
-                "center_x_nm",
-                "center_y_nm",
-                "geometry_angle_deg",
-                "magnetization_angle_deg",
-                "magnetization_mag_Oe",
-                "reverse_field_Oe",
-                "reverse_field_angle_deg",
-                "H_angle_vs_mag_deg",
-                "H_mag_Oe",
-                "Hc_Oe",
-                "flipped_this_step",
-                "max_field_this_step_Oe",
-            ]
-            writer = csv.DictWriter(f, fieldnames=fieldnames)
-            if write_header:
-                writer.writeheader()
-            for idx, field_dict in reverse_fields.items():
-                cx, cy = device_centers[idx]
-                writer.writerow(
-                    {
-                        "step": step_idx,
-                        "source_idx": source_idx,
-                        "source_mag_angle_deg": magnetization_angles[source_idx],
-                        "device_index": idx,
-                        "center_x_nm": np.int64(np.round(cx)),
-                        "center_y_nm": np.int64(np.round(cy)),
-                        "geometry_angle_deg": geometry_angles[idx],
-                        "magnetization_angle_deg": list(
-                            array.print_summary()["magnetization_angles"]
-                        )[idx],
-                        "magnetization_mag_Oe": magnetization_mag_Oe,
-                        "reverse_field_Oe": field_dict["H_reverse"],
-                        "reverse_field_angle_deg": field_dict["H_angle"],
-                        "H_angle_vs_mag_deg": field_dict["H_angle_vs_mag"],
-                        "H_mag_Oe": field_dict["H_mag"],
-                        "Hc_Oe": field_dict["Hc"],
-                        "flipped_this_step": idx in to_flip,
-                        "max_field_this_step_Oe": max_field,
-                    }
-                )
-            f.flush()
-
-        # ---- Apply flips and add to queue ----
-        if to_flip:
-            for idx in to_flip:
+            # ---- Apply flips and add to queue ----
+            for idx in actual_flips:
+                already_flipped_this_step.add(idx)
                 old_angle = list(array.print_summary()["magnetization_angles"])[idx]
                 new_angle = (old_angle + 180) % 360
                 array.set_device_magnetization(index=idx, angle=new_angle)
-                print(
-                    f"[CASCADE] Flip accepted: device={idx}, H_reverse={reverse_fields[idx]['H_reverse']:.2f} Oe"
-                )
+                print(f"[CASCADE] Flip accepted: device={idx}, H_reverse={reverse_fields[idx]['H_reverse']:.2f} Oe")
                 flipped_indices.add(idx)
-                active_queue.append(idx)
-            step_idx += 1
+                next_level.append(idx)
+
+            # ---- Post-flip field evaluation ----
+            if actual_flips:
+                post_mesh = array.print_summary()
+                post_mag_angles = list(post_mesh["magnetization_angles"])
+                post_candidates = set()
+                for flipped_idx in actual_flips:
+                    neighbors = get_nearest_neighbors(
+                        device_centers=device_centers,
+                        source_idx=flipped_idx,
+                        n_neighbors=NUM_NEIGHBORS,
+                        exclude_indices={flipped_idx},
+                        spacing_nm=sublattice_spacing_x_nm,
+                    )
+                    post_candidates.update(neighbors)
+                post_candidates = list(post_candidates)
+
+                post_reverse_fields = compute_field_magnitude_oe_masked(
+                    array=array,
+                    data_struct_all=data_struct_all,
+                    candidate_indices=post_candidates,
+                    device_centers=device_centers,
+                    geometry_angles=geometry_angles,
+                    magnetization_angles=post_mag_angles,
+                    step_idx=step_idx,
+                    npz_dir_processed=npz_dir_processed,
+                )
+                for idx, v in post_reverse_fields.items():
+                    post_reverse_fields[idx]["Hc"] = 10
+
+                with open(cascade_csv_live, "a", newline="", encoding="utf-8") as f:
+                    writer = csv.DictWriter(f, fieldnames=fieldnames)
+                    for idx, field_dict in post_reverse_fields.items():
+                        cx, cy = device_centers[idx]
+                        writer.writerow({
+                            "step": step_idx,
+                            "source_idx": source_idx,
+                            "source_mag_angle_deg": post_mag_angles[source_idx],
+                            "device_index": idx,
+                            "center_x_nm": np.int64(np.round(cx)),
+                            "center_y_nm": np.int64(np.round(cy)),
+                            "geometry_angle_deg": geometry_angles[idx],
+                            "magnetization_angle_deg": post_mag_angles[idx],
+                            "magnetization_mag_Oe": np.nan,
+                            "reverse_field_Oe": field_dict["H_reverse"],
+                            "reverse_field_angle_deg": field_dict["H_angle"],
+                            "H_angle_vs_mag_deg": field_dict["H_angle_vs_mag"],
+                            "H_mag_Oe": field_dict["H_mag"],
+                            "Hc_Oe": field_dict["Hc"],
+                            "flipped_this_step": False,
+                            "max_field_this_step_Oe": max_field,
+                            "post_flip": True,
+                        })
+                    f.flush() 
+
+        current_level = next_level
+        step_idx += 1
+        
 
     # ===========================================================================
     # ---- CASCADE SUMMARY ----

@@ -16,8 +16,8 @@ CB_color_cycle = ['#377eb8', '#ff7f00', '#4daf4a',
                    '#f781bf', '#a65628', '#984ea3',
                    '#999999', '#e41a1c', '#dede00']
 
-COLOR_SUBLATTICE_0   = CB_color_cycle[0]  # blue    - horizontal
-COLOR_SUBLATTICE_1   = CB_color_cycle[2]  # green   - vertical
+COLOR_SUBLATTICE_0   = '#000000'  # black    - horizontal
+COLOR_SUBLATTICE_1   = '#000000'  # black   - vertical
 COLOR_JUST_FLIPPED   = CB_color_cycle[1]  # orange  - just flipped this step
 COLOR_FLIPPED_PREV   = CB_color_cycle[7]  # red     - flipped (previous)
 COLOR_STRAY_FIELD    = CB_color_cycle[5]  # purple  - stray field arrow
@@ -26,7 +26,7 @@ COLOR_SOURCE_RING    = CB_color_cycle[3]  # pink    - source device ring
 
 # ---- Load geometry from zy output ----
 
-geom_csv = r"C:\Users\sm70\Documents\mumax3\Mumax3_Superposition_Analysis\test_data\mumax3_analysis_output\device_geometry.csv"
+geom_csv = r"C:\Users\sm70\Documents\mumax3\Mumax3_Superposition_Analysis\test_data\mumax3_analysis_output\device_geometry.csv" 
 geom_df = pd.read_csv(geom_csv)
 # ---- Get geomtry angles from CSV ----
 device_centers = geom_df[["center_x_nm", "center_y_nm"]].to_numpy(dtype=float)
@@ -35,7 +35,8 @@ baseline_mag_angles = geom_df["baseline_mag_angle_deg"].tolist()
 output_dir = r"C:\Users\sm70\Documents\mumax3\Mumax3_Superposition_Analysis\test_data\mumax3_analysis_output\plots"
 
 # ---- Load CSV ----
-cascade_csv = r"C:\Users\sm70\Documents\mumax3\Mumax3_Superposition_Analysis\test_data\mumax3_analysis_output\cascade_results_live.csv"
+cascade_csv = r"C:\Users\sm70\Documents\mumax3\Mumax3_Superposition_Analysis\test_data\mumax3_analysis_output\cascade_results.csv"
+# cascade_csv =  r"C:\Users\sm70\Downloads\cascade_results.csv"
 df = pd.read_csv(cascade_csv)
 
 import glob
@@ -50,6 +51,11 @@ HAS_H_MAG    = 'H_mag_Oe' in df.columns
 HAS_HC       = 'Hc_Oe' in df.columns
 HAS_FIELD_ANG = 'reverse_field_angle_deg' in df.columns
 HAS_SOURCE   = 'source_idx' in df.columns
+
+# ---- Flag for showing labels ----
+SHOW_FIELD_LABELS = True # set to False to hide numerical field values
+SHOW_FIELD_ARROWS = True
+SHOW_DIRECTION_LABELS = True
 
 # ---- Plot function ----
 def plot_state(centers, geom_angles, mag_angles, flipped_set, last_flipped,
@@ -117,9 +123,10 @@ def plot_state(centers, geom_angles, mag_angles, flipped_set, last_flipped,
             elif angle < 292.5:                    direction = "B"
             else:                                  direction = "BR"
             
-            ax.text(lx, ly, direction, fontsize=5.5, ha='center', va='center',
-                    color=COLOR_CANDIDATE, zorder=7, fontweight='bold',
-                    path_effects=[pe.withStroke(linewidth=1.5, foreground='#333333')])
+            if SHOW_DIRECTION_LABELS:
+                ax.text(lx, ly, direction, fontsize=5.5, ha='center', va='center',
+                        color=COLOR_CANDIDATE, zorder=7, fontweight='bold',
+                        path_effects=[pe.withStroke(linewidth=1.5, foreground='#333333')])
 
     # ---- Draw magnetization arrows for all devices ----
     for i, (center, m_angle, g_angle) in enumerate(zip(centers, mag_angles, geom_angles)):
@@ -147,6 +154,7 @@ def plot_state(centers, geom_angles, mag_angles, flipped_set, last_flipped,
         theta = np.deg2rad(m_angle)
         dx = np.cos(theta) * arrow_len
         dy = np.sin(theta) * arrow_len
+    
         ax.annotate("", xy=(cx+dx, cy+dy), xytext=(cx-dx, cy-dy),
                     arrowprops=dict(arrowstyle="-|>", color=color, lw=lw, mutation_scale=ms),
                     zorder=4)
@@ -176,11 +184,12 @@ def plot_state(centers, geom_angles, mag_angles, flipped_set, last_flipped,
             fdx = np.cos(ftheta) * scaled_len
             fdy = np.sin(ftheta) * scaled_len
 
-            ax.annotate("",
-                xy=(cx + offset_x + fdx, cy + offset_y + fdy),
-                xytext=(cx + offset_x - fdx, cy + offset_y - fdy),
-                arrowprops=dict(arrowstyle="-|>", color=COLOR_STRAY_FIELD, lw=1.4, mutation_scale=10),
-                alpha=0.85, zorder=5)
+            if SHOW_FIELD_ARROWS:
+                ax.annotate("",
+                    xy=(cx + offset_x + fdx, cy + offset_y + fdy),
+                    xytext=(cx + offset_x - fdx, cy + offset_y - fdy),
+                    arrowprops=dict(arrowstyle="-|>", color=COLOR_STRAY_FIELD, lw=1.4, mutation_scale=10),
+                    alpha=0.85, zorder=5)
 
             # Build label text
             label_lines = [
@@ -193,11 +202,11 @@ def plot_state(centers, geom_angles, mag_angles, flipped_set, last_flipped,
 
             label_x = cx + offset_x + np.cos(ftheta) * (scaled_len + 16)
             label_y = cy + offset_y + np.sin(ftheta) * (scaled_len + 16)
-
-            ax.text(label_x, label_y, "\n".join(label_lines),
-                    fontsize=5.5, ha='center', va='center',
-                    color=COLOR_STRAY_FIELD, zorder=6,
-                    path_effects=[pe.withStroke(linewidth=1.5, foreground='white')])
+            if SHOW_FIELD_LABELS:
+                ax.text(label_x, label_y, "\n".join(label_lines),
+                        fontsize=5.5, ha='center', va='center',
+                        color=COLOR_STRAY_FIELD, zorder=6,
+                        path_effects=[pe.withStroke(linewidth=1.5, foreground='white')])
 
     # ---- Legend ----
     legend = [
@@ -205,12 +214,15 @@ def plot_state(centers, geom_angles, mag_angles, flipped_set, last_flipped,
         mpatches.Patch(color=COLOR_SUBLATTICE_1, label='Sublattice 1 (vertical)'),
         mpatches.Patch(color=COLOR_FLIPPED_PREV, label='Flipped (previous)'),
         mpatches.Patch(color=COLOR_JUST_FLIPPED, label='Just flipped this step'),
-        mpatches.Patch(color=COLOR_STRAY_FIELD, label='Stray field arrow'),
         mpatches.Patch(facecolor='none', edgecolor=COLOR_CANDIDATE,
                        linestyle='--', label='Candidate neighbor'),
         mpatches.Patch(facecolor='none', edgecolor=COLOR_SOURCE_RING,
                        linestyle='-', label='Source device'),
     ]
+
+    if SHOW_FIELD_ARROWS:
+        legend.append(mpatches.Patch(color=COLOR_STRAY_FIELD, label='Stray field arrow'))
+
     ax.legend(handles=legend, loc='upper right', fontsize=7.5, framealpha=0.9)
 
     margin = 120
@@ -227,46 +239,54 @@ def plot_state(centers, geom_angles, mag_angles, flipped_set, last_flipped,
 mag_angles = list(baseline_mag_angles)
 flipped_set = set()
 
-# Find injection device
+# ---- Find and apply all injection devices ----
+step0_df = df[df['step'] == 0]
+injection_indices = step0_df['source_idx'].unique().tolist()
 
-injection_idx = int(df['source_idx'].iloc[0])  # step-0 source_idx IS the injected device
-
-inj_angle = mag_angles[injection_idx]
-mag_angles[injection_idx] = (inj_angle + 180) % 360
-flipped_set.add(injection_idx)
+for injection_idx in injection_indices:
+    inj_angle = mag_angles[injection_idx]
+    mag_angles[injection_idx] = (inj_angle + 180) % 360
+    flipped_set.add(injection_idx)
 
 plot_state(device_centers, geometry_angles, mag_angles, flipped_set,
-           injection_idx, 'initial',
+           injection_indices[-1], 'initial',
            os.path.join(output_dir, 'state_step_initial.png'))
 
+# ---- ADD THIS LOOP HERE ----
 for step in sorted(df['step'].unique()):
     step_df = df[df['step'] == step]
-    flipped_row = step_df[step_df['flipped_this_step'] == True]
 
-    if len(flipped_row) == 0:
-        # fallback: use max H_mag or H_reverse
+    # ---- Filter to pre-flip rows only for plotting ----
+    if 'post_flip' in step_df.columns:
+        step_df_plot = step_df[step_df['post_flip'] == False]
+    else:
+        step_df_plot = step_df
+
+    flipped_rows = step_df_plot[step_df_plot['flipped_this_step'] == True]
+    flipped_devs = flipped_rows['device_index'].unique().tolist()
+
+    if len(flipped_devs) == 0:
         col = 'H_mag_Oe' if HAS_H_MAG else 'reverse_field_Oe'
-        flipped_row = step_df.loc[[step_df[col].idxmax()]]
+        fallback_idx = int(step_df.loc[step_df[col].idxmax()]['device_index'])
+        flipped_devs = [fallback_idx]
 
-    dev_idx    = int(flipped_row.iloc[0]['device_index'])
     source_idx = int(step_df['source_idx'].iloc[0]) if HAS_SOURCE else None
 
-    # Compute flip from current state rather than using CSV angle
-    current_angle = mag_angles[dev_idx]
-    mag_angles[dev_idx] = (current_angle + 180) % 360
-
+    last_flipped = None
+    for dev_idx in flipped_devs:
+        current_angle = mag_angles[dev_idx]
+        mag_angles[dev_idx] = (current_angle + 180) % 360
+        flipped_set.add(dev_idx)
+        last_flipped = dev_idx
 
     plot_state(device_centers, geometry_angles, mag_angles, flipped_set,
-               dev_idx, step,
+               last_flipped, step,
                os.path.join(output_dir, f'state_Step{step:03d}.png'),
-               step_df=step_df,
+               step_df=step_df_plot,
                source_idx=source_idx)
-    flipped_set.add(dev_idx)
-print(f"Source idx from CSV: {source_idx}, position: {device_centers[source_idx]}")
-print(f"Candidate indices from CSV: {step_df['device_index'].tolist()}")
-print(f"Candidate positions: {[device_centers[i] for i in step_df['device_index'].tolist()]}")
-print(f"\nDone. Plots saved to {output_dir}")
+    print(f"Writing to: {os.path.join(output_dir, f'state_step{step:03d}.png')}")
 
+    
 # ---- Create GIF ----
 gif_path = os.path.join(output_dir, "cascade_animation.gif")
 frames = []
@@ -274,7 +294,7 @@ frames = []
 initial_path = os.path.join(output_dir, "state_step_initial.png")
 step_files   = sorted(glob.glob(os.path.join(output_dir, "state_step[0-9]*.png")))
 png_files    = ([initial_path] if os.path.exists(initial_path) else []) + step_files
-print(f"Writing to: {os.path.join(output_dir, f'state_step{step:03d}.png')}")
+
 for png_file in png_files:
     img = Image.open(png_file)
     frames.append(img.copy())
