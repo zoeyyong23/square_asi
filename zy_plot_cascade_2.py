@@ -53,9 +53,9 @@ HAS_FIELD_ANG = 'reverse_field_angle_deg' in df.columns
 HAS_SOURCE   = 'source_idx' in df.columns
 
 # ---- Flag for showing labels ----
-SHOW_FIELD_LABELS = True # set to False to hide numerical field values
-SHOW_FIELD_ARROWS = True
-SHOW_DIRECTION_LABELS = True
+SHOW_FIELD_LABELS = False # set to False to hide numerical field values
+SHOW_FIELD_ARROWS = False
+SHOW_DIRECTION_LABELS = False
 
 # ---- Plot function ----
 def plot_state(centers, geom_angles, mag_angles, flipped_set, last_flipped,

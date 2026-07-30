@@ -338,8 +338,16 @@ if __name__ == "__main__":
     # array.set_magnetization_pattern(mode="opposite", base_angle=270, sublattice=1) # y devices (sublattice 1)
 
     # Type 2
+    # array.set_magnetization_pattern(
+    #     mode="identical", base_angle=0, sublattice=0
+    # )  # x devices (sublattice 0)
+    # array.set_magnetization_pattern(
+    #     mode="identical", base_angle=90, sublattice=1
+    # )  # y devices (sublattice 1)
+
+    # Type 2
     array.set_magnetization_pattern(
-        mode="identical", base_angle=0, sublattice=0
+        mode="identical", base_angle=180, sublattice=0
     )  # x devices (sublattice 0)
     array.set_magnetization_pattern(
         mode="identical", base_angle=90, sublattice=1
@@ -599,7 +607,7 @@ if __name__ == "__main__":
             # geom angle mag angle hx hy mx my dot rev
             print(f"")
             print(
-                f"[CASCADE]   Device {cand_idx} @ ({cx},{cy}) nm: {H_reverse:.2f} Oe (geom={geom_angle:.1f}deg) (mag={original_angle:.1f}deg) (hx_mean={hx_mean}) (hy_mean={hy_mean}) mx,my:({mx},{my}) H_mag:{H_mag}"
+                f"[CASCADE] Device {cand_idx} @ ({cx},{cy}) nm: {H_reverse:.2f} Oe (geom={geom_angle:.1f}deg) (mag={original_angle:.1f}deg) (hx_mean={hx_mean}) (hy_mean={hy_mean}) mx,my:({mx},{my}) H_mag:{H_mag}"
             )
 
         return reverse_fields
@@ -653,7 +661,7 @@ if __name__ == "__main__":
 
 
     OE_TO_TESLA = 1e-4
-    MAX_STEPS = 5
+    MAX_STEPS = 10
     # COERCIVITY_OE = 20
     STOP_FIELD_OE = 10
     NUM_NEIGHBORS = 8
@@ -716,6 +724,7 @@ if __name__ == "__main__":
     # injection_device(BL_dev_idx_H, baseline_mag_angles)
     # injection_device(BL_dev_idx_V, baseline_mag_angles)
 
+    # injection_devices = [BL_dev_idx_H, BL_dev_idx_V]
     injection_devices = [center_device_idx]
 
     for dev in injection_devices:
